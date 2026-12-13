@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DocVerifier.Core/DocVerifier.Core.csproj" />
+    <Project Path="src/DocVerifier.Cli/DocVerifier.Cli.csproj" />
+    <Project Path="src/DocVerifier.App/DocVerifier.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DocVerifier.Core.Tests/DocVerifier.Core.Tests.csproj" />
+  </Folder>
+</Solution>
