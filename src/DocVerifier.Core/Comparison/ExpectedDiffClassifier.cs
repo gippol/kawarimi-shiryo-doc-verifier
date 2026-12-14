@@ -46,7 +46,7 @@ public static partial class ExpectedDiffClassifier
         string.Equals(original.LogicalType, restored.LogicalType, StringComparison.Ordinal) &&
         string.Equals(original.Value, restored.Value, StringComparison.Ordinal);
 
-    private static string NormalizeSheetQuotes(string formula) =>
+    internal static string NormalizeSheetQuotes(string formula) =>
         QuotedSheetRefRegex().Replace(formula, m => m.Groups[1].Value.Replace("''", "'") + "!");
 
     [GeneratedRegex(@"'((?:[^']|'')+)'!", RegexOptions.CultureInvariant)]

@@ -22,7 +22,7 @@ public sealed class NormalizedDocument
     public TextDocumentModel? Text { get; init; }
 }
 
-/// <summary>Office ZIP パッケージの整合性情報（Level 0 及び未抽出 XML 補完チェック）。</summary>
+/// <summary>Office ZIP パッケージの整合性情報（Level 0 及び全 XML パーツの突き合わせ）。</summary>
 public sealed class PackageIntegrityModel
 {
     /// <summary>OpenXmlValidator で検出されたスキーマエラー一覧（場所＋メッセージの正規化表現）。</summary>
@@ -31,11 +31,37 @@ public sealed class PackageIntegrityModel
     /// <summary>画像・埋め込みオブジェクト・VBA 等の非 XML バイナリパーツの SHA-256 マップ。</summary>
     public required IReadOnlyDictionary<string, string> BinaryPartHashes { get; init; }
 
-    /// <summary>グラフ・SmartArt・モダンコメントなど、専用モデル未抽出の XML パーツの正規化内容。</summary>
-    public required IReadOnlyDictionary<string, SupplementalXmlPart> SupplementalXmlParts { get; init; }
+    /// <summary>
+    /// パッケージ内のすべての XML パーツ（.rels・[Content_Types].xml を含む）の正規化内容。
+    /// 構造化抽出器が見ていない場所の差分も、ここで必ず検出する（除外リストを持たない）。
+    /// </summary>
+    public required IReadOnlyDictionary<string, XmlPartSnapshot> XmlParts { get; init; }
+
+    /// <summary>
+    /// KawarimiShiryo が書き出し時に削除するパーツ（サムネイル・Word の人物一覧・グラフの埋め込みブック）。
+    /// このパッケージに含まれるもののみ。
+    /// </summary>
+    public required IReadOnlyList<string> SanitizedParts { get; init; }
 }
 
-public sealed record SupplementalXmlPart(string NormalizedSha256, string ExtractedText);
+/// <summary>
+/// XML パーツの正規化結果。
+/// Canonical: 名前空間宣言の位置・属性順・空要素表記・OPC 上意味を持たない並び順だけを正規化した形（strict 用）。
+/// Compat: さらに KawarimiShiryo の仕様上元に戻らない変化（匿名化・InlineString 化・削除パーツへの参照など）を打ち消した形。
+/// Compat が空文字のパーツは「存在しないのと同じ」とみなす（参照がすべて削除された .rels など）。
+/// </summary>
+public sealed class XmlPartSnapshot
+{
+    public required string CanonicalSha256 { get; init; }
+
+    public required string CompatSha256 { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CanonicalXml { get; init; } = string.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CompatXml { get; init; } = string.Empty;
+}
 
 public sealed class PackagePropertiesModel
 {

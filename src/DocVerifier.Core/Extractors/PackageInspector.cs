@@ -11,108 +11,104 @@ using DocVerifier.Core.Models;
 namespace DocVerifier.Core.Extractors;
 
 /// <summary>
-/// Office Open XML パッケージの共通検査（Level 0: スキーマ・バイナリパーツ・未抽出 XML 補完チェック、プロパティ・リンク抽出）。
+/// Office Open XML パッケージの共通検査（Level 0: スキーマ・バイナリパーツ・全 XML パーツの突き合わせ、プロパティ・リンク抽出）。
 /// </summary>
 internal static class PackageInspector
 {
-    /// <summary>
-    /// 構造化抽出器が直接扱う XML パーツおよびパッケージ管理用 XML は補完 XML チェックから除外する。
-    /// グラフ（charts/）・SmartArt（diagrams/）・モダンコメント（threadedComments/）など未抽出領域はチェック対象に残す。
-    /// </summary>
-    private static readonly string[] ExcludedSupplementalPrefixes =
-    [
-        "[Content_Types].xml",
-        "_rels/",
-        "docProps/",
-        "customXml/",
-        "word/document.xml",
-        "word/header",
-        "word/footer",
-        "word/footnotes.xml",
-        "word/endnotes.xml",
-        "word/comments.xml",
-        "word/styles.xml",
-        "word/settings.xml",
-        "word/webSettings.xml",
-        "word/fontTable.xml",
-        "word/numbering.xml",
-        "word/theme/",
-        "xl/workbook.xml",
-        "xl/sharedStrings.xml",
-        "xl/styles.xml",
-        "xl/calcChain.xml",
-        "xl/worksheets/",
-        "xl/tables/",
-        "xl/comments",
-        "xl/drawings/",
-        "xl/theme/",
-        "ppt/presentation.xml",
-        "ppt/slides/",
-        "ppt/notesSlides/",
-        "ppt/comments/",
-        "ppt/commentAuthors.xml",
-        "ppt/slideLayouts/",
-        "ppt/slideMasters/",
-        "ppt/notesMasters/",
-        "ppt/theme/",
-        "ppt/presProps.xml",
-        "ppt/viewProps.xml",
-        "ppt/tableStyles.xml",
-    ];
-
     public static PackageIntegrityModel Inspect(OpenXmlPackage package, byte[] rawBytes)
     {
         var validationErrors = ValidateSchema(package);
         var binaryHashes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var supplementalXml = new SortedDictionary<string, SupplementalXmlPart>(StringComparer.OrdinalIgnoreCase);
+        var xmlParts = new SortedDictionary<string, XmlPartSnapshot>(StringComparer.OrdinalIgnoreCase);
+        var sanitized = FindSanitizedParts(package);
 
         using var zip = new ZipArchive(new MemoryStream(rawBytes, writable: false), ZipArchiveMode.Read);
-        foreach (var entry in zip.Entries)
+        var entries = zip.Entries
+            .Where(e => !(e.Length == 0 && e.FullName.EndsWith('/')))
+            .Select(e => (Entry: e, Name: e.FullName.Replace('\\', '/')))
+            // System.IO.Packaging 形式の Core Properties（*.psmdcp）は保存のたびに名前が変わりうる。
+            // 中身（作成者・タイトル等）は PackageProperties として構造化比較している
+            .Where(x => !x.Name.EndsWith(".psmdcp", StringComparison.OrdinalIgnoreCase) &&
+                        !x.Name.StartsWith("package/services/metadata/core-properties/", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var sharedStringsName = package is SpreadsheetDocument ss
+            ? ss.WorkbookPart?.SharedStringTablePart?.Uri.OriginalString.TrimStart('/')
+            : null;
+        var sharedStringsXml = sharedStringsName is null
+            ? null
+            : entries.Where(x => string.Equals(x.Name, sharedStringsName, StringComparison.OrdinalIgnoreCase))
+                .Select(x => ReadText(x.Entry))
+                .FirstOrDefault();
+
+        var normalizer = new XmlPartNormalizer(sanitized, entries.Select(x => x.Name), sharedStringsXml);
+
+        foreach (var (entry, name) in entries)
         {
-            if (entry.Length == 0 && entry.FullName.EndsWith('/'))
+            if (IsXmlPartName(name))
             {
-                continue;
+                xmlParts[name] = normalizer.Normalize(name, ReadText(entry));
             }
-
-            var name = entry.FullName.Replace('\\', '/');
-
-            // OPC Core Properties (*.psmdcp) は PackageProperties として構造化比較済みのため除外する
-            if (name.EndsWith(".psmdcp", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("package/services/metadata/core-properties/", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var isXml = name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
-                        name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
-
-            if (!isXml)
+            else
             {
                 using var stream = entry.Open();
                 using var ms = new MemoryStream();
                 stream.CopyTo(ms);
                 binaryHashes[name] = ExtractorRegistry.ComputeSha256(ms.ToArray());
-                continue;
             }
-
-            if (name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) ||
-                ExcludedSupplementalPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            using var xmlStream = entry.Open();
-            using var reader = new StreamReader(xmlStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var rawXml = reader.ReadToEnd();
-            supplementalXml[name] = NormalizeSupplementalXml(rawXml);
         }
 
         return new PackageIntegrityModel
         {
             ValidationErrors = validationErrors,
             BinaryPartHashes = binaryHashes,
-            SupplementalXmlParts = supplementalXml,
+            XmlParts = xmlParts,
+            SanitizedParts = sanitized,
         };
+    }
+
+    private static bool IsXmlPartName(string name) =>
+        name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
+        name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
+
+    private static string ReadText(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// KawarimiShiryo の OfficeCommon.RemovePersonalData が書き出し時に削除するパーツ。
+    /// サムネイル、Word の人物一覧（people.xml）、グラフの元データとして埋め込まれたブック・オブジェクト。
+    /// </summary>
+    private static IReadOnlyList<string> FindSanitizedParts(OpenXmlPackage package)
+    {
+        var result = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var thumbnail in package.Parts.Select(p => p.OpenXmlPart).OfType<ThumbnailPart>())
+        {
+            result.Add(thumbnail.Uri.OriginalString.TrimStart('/'));
+        }
+
+        foreach (var part in package.GetAllParts())
+        {
+            switch (part)
+            {
+                case MainDocumentPart { WordprocessingPeoplePart: { } people }:
+                    result.Add(people.Uri.OriginalString.TrimStart('/'));
+                    break;
+                case ChartPart chart:
+                    foreach (var embedded in chart.Parts.Select(p => p.OpenXmlPart).Where(p => p is EmbeddedPackagePart or EmbeddedObjectPart))
+                    {
+                        result.Add(embedded.Uri.OriginalString.TrimStart('/'));
+                    }
+
+                    break;
+            }
+        }
+
+        return result.ToList();
     }
 
     public static PackagePropertiesModel ExtractProperties(OpenXmlPackage package, ExtendedFilePropertiesPart? extended)
@@ -171,46 +167,6 @@ internal static class PackageInspector
         {
             return [$"ValidatorException: {ex.GetType().Name}: {ex.Message}"];
         }
-    }
-
-    private static SupplementalXmlPart NormalizeSupplementalXml(string rawXml)
-    {
-        try
-        {
-            var doc = XDocument.Parse(rawXml, LoadOptions.None);
-            if (doc.Root is not null)
-            {
-                var canonical = CanonicalizeElement(doc.Root).ToString(SaveOptions.DisableFormatting);
-                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
-                var text = string.Join("\n",
-                    doc.Root.Descendants()
-                        .Where(e => !e.HasElements && !string.IsNullOrWhiteSpace(e.Value))
-                        .Select(e => e.Value));
-                return new SupplementalXmlPart(hash, text);
-            }
-        }
-        catch (XmlException)
-        {
-        }
-
-        var fallbackHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawXml))).ToLowerInvariant();
-        return new SupplementalXmlPart(fallbackHash, string.Empty);
-    }
-
-    private static XElement CanonicalizeElement(XElement element)
-    {
-        var sortedAttrs = element.Attributes()
-            .OrderBy(a => a.Name.NamespaceName, StringComparer.Ordinal)
-            .ThenBy(a => a.Name.LocalName, StringComparer.Ordinal);
-
-        var children = element.Nodes().Select(n => n switch
-        {
-            XElement child => CanonicalizeElement(child),
-            XText text => new XText(text.Value),
-            _ => n,
-        });
-
-        return new XElement(element.Name, sortedAttrs, children);
     }
 
     private static string DecodeUri(string raw)

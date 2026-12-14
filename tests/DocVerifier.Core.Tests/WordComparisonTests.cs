@@ -70,21 +70,20 @@ public sealed class WordComparisonTests
     }
 
     [Fact]
-    public void RunSplitChangeWithSameText_IsWarning_AndFailsOnlyWhenFailOnWarning()
+    public void RunSplitChangeWithSameText_IsReportedAsWarningDetail_AndFailsViaXmlPartCheck()
     {
+        // KawarimiShiryo は Run の構成を変えないため、Run の分割・書式の変化は復元の異常として FAIL にする。
+        // 構造化比較の RunFormatDiff（Warning）は、どこが変わったかの説明として残る。
         var origBytes = TestDocuments.CreateWord(["株式会社サンプル"], splitFirstParagraphRuns: true);
         var restBytes = TestDocuments.CreateWord(["株式会社サンプル"], splitFirstParagraphRuns: false);
 
         var orig = _extractor.Extract("doc.docx", origBytes);
         var rest = _extractor.Extract("doc.docx", restBytes);
 
-        var normal = _comparer.Compare(orig, rest, new VerifyOptions { FailOnWarning = false });
-        Assert.Equal(FileVerdict.MatchedWithExpectedDiffs, normal.Verdict);
-        Assert.Equal(0, normal.ErrorCount);
-        Assert.Contains(normal.Diffs, d => d.Category == "RunFormatDiff" && d.Severity == DiffSeverity.Warning);
-
-        var strictWarn = _comparer.Compare(orig, rest, new VerifyOptions { FailOnWarning = true });
-        Assert.Equal(FileVerdict.Mismatch, strictWarn.Verdict);
+        var result = _comparer.Compare(orig, rest, new VerifyOptions { FailOnWarning = false });
+        Assert.Equal(FileVerdict.Mismatch, result.Verdict);
+        Assert.Contains(result.Diffs, d => d.Category == "RunFormatDiff" && d.Severity == DiffSeverity.Warning);
+        Assert.Contains(result.Diffs, d => d.Category == "XmlPartModified" && d.Location.EndsWith("word/document.xml") && d.Severity == DiffSeverity.Error);
     }
 
     [Fact]

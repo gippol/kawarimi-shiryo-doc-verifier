@@ -26,6 +26,7 @@ internal static class TestDocuments
             doc.PackageProperties.Title = "テスト文書";
 
             var mainPart = doc.AddMainDocumentPart();
+            doc.ChangeIdOfPart(mainPart, "rIdMain");
             var body = new W.Body();
 
             for (var i = 0; i < paragraphs.Length; i++)
@@ -67,13 +68,13 @@ internal static class TestDocuments
 
             if (headerText is not null)
             {
-                var headerPart = mainPart.AddNewPart<HeaderPart>();
+                var headerPart = mainPart.AddNewPart<HeaderPart>("rIdHeader1");
                 headerPart.Header = new W.Header(new W.Paragraph(new W.Run(new W.Text(headerText))));
             }
 
             if (comment is { } c)
             {
-                var commentsPart = mainPart.AddNewPart<WordprocessingCommentsPart>();
+                var commentsPart = mainPart.AddNewPart<WordprocessingCommentsPart>("rIdComments");
                 commentsPart.Comments = new W.Comments(
                     new W.Comment
                     {
@@ -86,7 +87,7 @@ internal static class TestDocuments
 
             if (embeddedImageBytes is not null)
             {
-                var imgPart = mainPart.AddImagePart(ImagePartType.Png);
+                var imgPart = mainPart.AddImagePart(ImagePartType.Png, "rIdImage1");
                 using var s = imgPart.GetStream(FileMode.Create, FileAccess.Write);
                 s.Write(embeddedImageBytes);
             }
@@ -112,18 +113,28 @@ internal static class TestDocuments
             doc.PackageProperties.Creator = creator;
 
             var wbPart = doc.AddWorkbookPart();
+            doc.ChangeIdOfPart(wbPart, "rIdMain");
             wbPart.Workbook = new S.Workbook();
 
-            var wsPart = wbPart.AddNewPart<WorksheetPart>();
+            var wsPart = wbPart.AddNewPart<WorksheetPart>("rIdSheet1");
             var sheetData = new S.SheetData();
             wsPart.Worksheet = new S.Worksheet(sheetData);
 
             SharedStringTablePart? sstPart = null;
             var sstMap = new Dictionary<string, int>(StringComparer.Ordinal);
-            if (!useInlineStrings && stringCells.Count > 0)
+            if (stringCells.Count > 0)
             {
-                sstPart = wbPart.AddNewPart<SharedStringTablePart>();
+                sstPart = wbPart.AddNewPart<SharedStringTablePart>("rIdSst");
                 sstPart.SharedStringTable = new S.SharedStringTable();
+            }
+
+            // KawarimiShiryo の出力と同じく、InlineString 化しても共有文字列テーブル自体は残し、中身だけを空にする
+            if (useInlineStrings && sstPart is not null)
+            {
+                foreach (var _ in stringCells.Values.Distinct(StringComparer.Ordinal))
+                {
+                    sstPart.SharedStringTable!.AppendChild(new S.SharedStringItem(new S.Text(string.Empty)));
+                }
             }
 
             var allCells = new Dictionary<string, S.Cell>(StringComparer.Ordinal);
@@ -236,9 +247,10 @@ internal static class TestDocuments
             doc.PackageProperties.Creator = creator;
 
             var presPart = doc.AddPresentationPart();
+            doc.ChangeIdOfPart(presPart, "rIdMain");
             presPart.Presentation = new P.Presentation();
 
-            var slidePart = presPart.AddNewPart<SlidePart>();
+            var slidePart = presPart.AddNewPart<SlidePart>("rIdSlide1");
             var shapeTree = new P.ShapeTree(
                 new P.NonVisualGroupShapeProperties(
                     new P.NonVisualDrawingProperties { Id = 1, Name = "" },
@@ -256,7 +268,7 @@ internal static class TestDocuments
 
             if (noteText is not null)
             {
-                var notesPart = slidePart.AddNewPart<NotesSlidePart>();
+                var notesPart = slidePart.AddNewPart<NotesSlidePart>("rIdNotes1");
                 notesPart.NotesSlide = new P.NotesSlide(
                     new P.CommonSlideData(
                         new P.ShapeTree(
@@ -270,11 +282,11 @@ internal static class TestDocuments
 
             if (comment is { } c)
             {
-                var authorsPart = presPart.AddNewPart<CommentAuthorsPart>();
+                var authorsPart = presPart.AddNewPart<CommentAuthorsPart>("rIdCommentAuthors");
                 authorsPart.CommentAuthorList = new P.CommentAuthorList(
                     new P.CommentAuthor { Id = 1, Name = c.Author, Initials = c.Initials, LastIndex = 1, ColorIndex = 0 });
 
-                var commentsPart = slidePart.AddNewPart<SlideCommentsPart>();
+                var commentsPart = slidePart.AddNewPart<SlideCommentsPart>("rIdComments1");
                 commentsPart.CommentList = new P.CommentList(
                     new P.Comment
                     {

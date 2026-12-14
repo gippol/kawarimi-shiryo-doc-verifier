@@ -34,7 +34,7 @@ public sealed class DocumentComparer
         {
             if (original.PackageIntegrity is not null && restored.PackageIntegrity is not null)
             {
-                ComparePackageIntegrity(original.PackageIntegrity, restored.PackageIntegrity, diffs);
+                ComparePackageIntegrity(original.PackageIntegrity, restored.PackageIntegrity, options, diffs);
             }
 
             if (original.Word is not null && restored.Word is not null)
@@ -107,7 +107,7 @@ public sealed class DocumentComparer
 
     // --- Level 0: Office Package Integrity ---
 
-    private static void ComparePackageIntegrity(PackageIntegrityModel orig, PackageIntegrityModel rest, List<DiffItem> diffs)
+    private static void ComparePackageIntegrity(PackageIntegrityModel orig, PackageIntegrityModel rest, VerifyOptions options, List<DiffItem> diffs)
     {
         var origErrors = orig.ValidationErrors.ToHashSet(StringComparer.Ordinal);
         foreach (var err in rest.ValidationErrors)
@@ -126,6 +126,9 @@ public sealed class DocumentComparer
             }
         }
 
+        var compat = options.Mode == VerificationMode.KawarimiCompat;
+        var sanitized = orig.SanitizedParts.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var allBinaryKeys = orig.BinaryPartHashes.Keys
             .Union(rest.BinaryPartHashes.Keys, StringComparer.OrdinalIgnoreCase)
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase);
@@ -134,7 +137,11 @@ public sealed class DocumentComparer
         {
             var hasOrig = orig.BinaryPartHashes.TryGetValue(key, out var oHash);
             var hasRest = rest.BinaryPartHashes.TryGetValue(key, out var rHash);
-            if (!hasRest)
+            if (!hasRest && compat && sanitized.Contains(key))
+            {
+                diffs.Add(SanitizedPartRemoved(key, oHash));
+            }
+            else if (!hasRest)
             {
                 diffs.Add(new DiffItem
                 {
@@ -173,53 +180,118 @@ public sealed class DocumentComparer
             }
         }
 
-        var allSuppKeys = orig.SupplementalXmlParts.Keys
-            .Union(rest.SupplementalXmlParts.Keys, StringComparer.OrdinalIgnoreCase)
+        CompareXmlParts(orig, rest, compat, sanitized, diffs);
+    }
+
+    /// <summary>
+    /// 全 XML パーツの突き合わせ（最後の砦）。構造化比較が見ていない場所（代替テキスト・変更履歴の削除文字・
+    /// カスタムプロパティ・マスター・新形式コメント等）の差分もここで必ず検出する。
+    /// compat モードでは KawarimiShiryo の仕様上の変化を打ち消した正規形で比較する。
+    /// </summary>
+    private static void CompareXmlParts(PackageIntegrityModel orig, PackageIntegrityModel rest, bool compat, HashSet<string> sanitized, List<DiffItem> diffs)
+    {
+        var allKeys = orig.XmlParts.Keys
+            .Union(rest.XmlParts.Keys, StringComparer.OrdinalIgnoreCase)
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var key in allSuppKeys)
+        foreach (var key in allKeys)
         {
-            var hasOrig = orig.SupplementalXmlParts.TryGetValue(key, out var oPart);
-            var hasRest = rest.SupplementalXmlParts.TryGetValue(key, out var rPart);
-            if (!hasRest)
+            orig.XmlParts.TryGetValue(key, out var o);
+            rest.XmlParts.TryGetValue(key, out var r);
+
+            var oXml = o is null ? null : compat ? o.CompatXml : o.CanonicalXml;
+            var rXml = r is null ? null : compat ? r.CompatXml : r.CanonicalXml;
+
+            // compat の正規形が空 = 「存在しないのと同じ」（参照がすべて削除された .rels、共有文字列テーブル）
+            if (compat)
+            {
+                oXml = string.IsNullOrEmpty(oXml) ? null : oXml;
+                rXml = string.IsNullOrEmpty(rXml) ? null : rXml;
+            }
+
+            if (oXml is null && rXml is null)
+            {
+                continue;
+            }
+
+            if (rXml is null)
+            {
+                diffs.Add(compat && sanitized.Contains(key)
+                    ? SanitizedPartRemoved(key, null)
+                    : new DiffItem
+                    {
+                        Level = DiffLevel.Level0Integrity,
+                        Severity = DiffSeverity.Error,
+                        Category = "MissingXmlPart",
+                        Location = $"パッケージパーツ: {key}",
+                        Message = "元ファイルに存在した XML パーツが復元ファイルから欠落しています。",
+                        OriginalValue = Truncate(oXml!),
+                    });
+            }
+            else if (oXml is null)
             {
                 diffs.Add(new DiffItem
                 {
-                    Level = DiffLevel.Level1Content,
+                    Level = DiffLevel.Level0Integrity,
                     Severity = DiffSeverity.Error,
-                    Category = "MissingSupplementalXml",
-                    Location = $"補助 XML パーツ: {key}",
-                    Message = "グラフ・SmartArt 等の補助 XML パーツが復元ファイルから欠落しています。",
-                    OriginalValue = oPart!.ExtractedText,
+                    Category = "ExtraXmlPart",
+                    Location = $"パッケージパーツ: {key}",
+                    Message = "元ファイルにない XML パーツが復元ファイルに追加されています。",
+                    RestoredValue = Truncate(rXml),
                 });
             }
-            else if (!hasOrig)
+            else if (!string.Equals(oXml, rXml, StringComparison.Ordinal))
             {
+                var (oSnippet, rSnippet) = DifferenceSnippet(oXml, rXml);
                 diffs.Add(new DiffItem
                 {
-                    Level = DiffLevel.Level1Content,
+                    Level = DiffLevel.Level0Integrity,
                     Severity = DiffSeverity.Error,
-                    Category = "ExtraSupplementalXml",
-                    Location = $"補助 XML パーツ: {key}",
-                    Message = "元ファイルにない補助 XML パーツが復元ファイルに追加されています。",
-                    RestoredValue = rPart!.ExtractedText,
-                });
-            }
-            else if (!string.Equals(oPart!.NormalizedSha256, rPart!.NormalizedSha256, StringComparison.Ordinal))
-            {
-                diffs.Add(new DiffItem
-                {
-                    Level = DiffLevel.Level1Content,
-                    Severity = DiffSeverity.Error,
-                    Category = "SupplementalXmlModified",
-                    Location = $"補助 XML パーツ: {key}",
-                    Message = "グラフ・SmartArt 等の補助 XML パーツの内容が一致しません。",
-                    OriginalValue = string.IsNullOrEmpty(oPart.ExtractedText) ? oPart.NormalizedSha256 : oPart.ExtractedText,
-                    RestoredValue = string.IsNullOrEmpty(rPart.ExtractedText) ? rPart.NormalizedSha256 : rPart.ExtractedText,
+                    Category = "XmlPartModified",
+                    Location = $"パッケージパーツ: {key}",
+                    Message = compat
+                        ? "XML パーツの内容が一致しません（KawarimiShiryo の仕様上の差分を除いた上での不一致）。"
+                        : "XML パーツの内容が一致しません。",
+                    OriginalValue = oSnippet,
+                    RestoredValue = rSnippet,
                 });
             }
         }
     }
+
+    private static DiffItem SanitizedPartRemoved(string key, string? originalValue) => new()
+    {
+        Level = DiffLevel.Level0Integrity,
+        Severity = DiffSeverity.Expected,
+        Category = "SanitizedPartRemoved",
+        Location = $"パッケージパーツ: {key}",
+        Message = "KawarimiShiryo が書き出し時に削除するパーツ（サムネイル・人物一覧・グラフの埋め込みブック）のため復元されません（想定内差分）。",
+        OriginalValue = originalValue,
+    };
+
+    private const int SnippetContext = 80;
+
+    /// <summary>最初に食い違う位置の前後を切り出す。</summary>
+    internal static (string Original, string Restored) DifferenceSnippet(string a, string b)
+    {
+        var i = 0;
+        var max = Math.Min(a.Length, b.Length);
+        while (i < max && a[i] == b[i])
+        {
+            i++;
+        }
+
+        var start = Math.Max(0, i - SnippetContext);
+        return (Slice(a, start, i), Slice(b, start, i));
+
+        static string Slice(string s, int start, int diffAt)
+        {
+            var end = Math.Min(s.Length, diffAt + SnippetContext);
+            return (start > 0 ? "…" : string.Empty) + s[start..end] + (end < s.Length ? "…" : string.Empty);
+        }
+    }
+
+    private static string Truncate(string s) => s.Length <= SnippetContext * 2 ? s : s[..(SnippetContext * 2)] + "…";
 
     // --- Common Office: Properties & Links ---
 
