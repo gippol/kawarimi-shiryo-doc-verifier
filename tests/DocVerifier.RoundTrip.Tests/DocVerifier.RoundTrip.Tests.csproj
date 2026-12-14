@@ -33,6 +33,14 @@
     </None>
   </ItemGroup>
 
+  <!-- 書き換え場所の網羅テスト（KawarimiWriteSites）が KawarimiShiryo のソースを読むため、場所を埋め込む -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>KawarimiShiryoRoot</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(KawarimiShiryoRoot)'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <Target Name="CheckKawarimiShiryoRoot" BeforeTargets="Build">
     <Error Condition="!Exists('$(KawarimiShiryoRoot)\src\KawarimiShiryo.Core\KawarimiShiryo.Core.csproj')"
            Text="KawarimiShiryo が見つかりません: $(KawarimiShiryoRoot)。-p:KawarimiShiryoRoot=... で場所を指定してください。" />

@@ -70,6 +70,42 @@ public sealed class RoundTripTests
         }
     }
 
+    /// <summary>
+    /// 仕様上元に戻らない書き換えを含むケース → compat で出るはずの想定内差分（null は「正規化で打ち消すだけで項目は出ない」）。
+    /// strict では必ず FAIL することも確かめる（＝KawarimiShiryo が実際に書き換えており、compat の PASS が正規化のおかげであること）。
+    /// </summary>
+    public static TheoryData<string, string?> SpecCases => new()
+    {
+        { "Word 個人情報の削除", "SanitizedPartRemoved" },
+        { "Excel グラフ", "SanitizedPartRemoved" },
+        { "Excel 共有文字列セル", "ExcelInlineStringConversion" },
+        { "Excel シート名と数式", "ExcelFormulaSheetQuote" },
+        { "Word コメント", "ForcedMaskMetadata" },
+        { "PowerPoint コメント", "ForcedMaskMetadata" },
+        { "Office プロパティ一式", "ForcedMaskMetadata" },
+        { "Excel スレッド形式コメント", null },
+        { "PowerPoint 新形式コメント", null },
+        { "Word 変更履歴の挿入", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(SpecCases))]
+    public void SpecTransformation_IsExpectedInCompat_AndFailsInStrict(string caseName, string? expectedCategory)
+    {
+        using var harness = Prepare(caseName);
+        var compat = harness.Run();
+        Assert.True(compat.Report.Passed, compat.Describe());
+        if (expectedCategory is not null)
+        {
+            Assert.Contains(compat.Report.Files.SelectMany(f => f.Diffs),
+                d => d.Category == expectedCategory && d.Severity == DiffSeverity.Expected);
+        }
+
+        var strict = new DocVerifier.Core.Comparison.FolderVerifier()
+            .Verify(harness.Input, compat.RestoredDirectory, new VerifyOptions { Mode = VerificationMode.Strict });
+        Assert.False(strict.Passed, "strict でも PASS しました（KawarimiShiryo が書き換えていない＝テストデータが仕様上の書き換えを再現できていない）。");
+    }
+
     private static RoundTripHarness Prepare(string caseName)
     {
         var harness = new RoundTripHarness();

@@ -19,6 +19,8 @@ internal sealed class RoundTripHarness : IDisposable
 
     public const string AuthorName = "山田太郎";
 
+    public const string AuthorInitials = "YT";
+
     private static readonly Lazy<RuleSet> Rules = new(() =>
         RuleSetLoader.LoadFiles(Path.Combine(AppContext.BaseDirectory, "Rules", "default-rules.toml")));
 

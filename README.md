@@ -81,4 +81,11 @@ dotnet test tests/DocVerifier.RoundTrip.Tests -p:KawarimiShiryoRoot=C:\path\to\K
 - 空の対応表で復元してダミーが残れば FAIL（見逃しがない。KawarimiShiryo がその場所を書き換え、DocVerifier がその場所を見ていることの確認）
 - strict モードで FAIL になる場合、その原因が compat で想定内差分に分類されている
 
-を確かめます。KawarimiShiryo 側の既知の不具合で正しく復元できないケースは `RoundTripTests.KnownKawarimiIssues` に理由付きで登録し、FAIL として検出できていることを確かめます（不具合が直るとテストが知らせます）。
+を確かめます。仕様上元に戻らない書き換えを含むケースでは、strict で必ず FAIL すること（＝compat の PASS が正規化のおかげであること）も確かめます。KawarimiShiryo 側の既知の不具合で正しく復元できないケースは `RoundTripTests.KnownKawarimiIssues` に理由付きで登録し、FAIL として検出できていることを確かめます（不具合が直るとテストが知らせます）。
+
+#### KawarimiShiryo の書き換え先との突き合わせ（`WriteSiteCoverageTests`）
+
+KawarimiShiryo のソース（`src/KawarimiShiryo.Core/Extraction`）を読み、次の 2 点を確かめます。KawarimiShiryo に書き換え先が増えたら、ここが失敗して追加すべきものを示します。
+
+- **書き換え場所の網羅**: Location の組み立て箇所（`Location = $"…"`・`WalkContainer(…, "ヘッダー")`・`Property("件名")` 等）のすべてに、機密語がその場所に入った往復テストのケースがあること。ケースを用意しない場所は `Uncovered` に理由を書く
+- **仕様上の書き換えのスナップショット**: 強制匿名化の値・`RemovePersonalData` の対象・書き出し時だけの処理・構造を変える書き込み（要素/パーツの削除、InlineString 化）を、DocVerifier 側の対応（`XmlPartNormalizer` の規則等）と 1 対 1 で記録した `SpecSnapshot` と一致すること
