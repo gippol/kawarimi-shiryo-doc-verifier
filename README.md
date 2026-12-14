@@ -63,3 +63,22 @@ dotnet run --project src/DocVerifier.Cli -- "original.xlsx" "restored.xlsx" --mo
 ```powershell
 dotnet test
 ```
+
+### 往復テスト（KawarimiShiryo で実際に匿名化→復元）
+
+`tests/DocVerifier.RoundTrip.Tests` は KawarimiShiryo のソースを参照するため、`DocVerifier.slnx` には含めていません（通常の `dotnet test` は KawarimiShiryo なしで動きます）。
+既定では隣のフォルダ（`..\KawarimiShiryo`）を参照します。
+
+```powershell
+dotnet test tests/DocVerifier.RoundTrip.Tests
+# KawarimiShiryo が別の場所にある場合
+dotnet test tests/DocVerifier.RoundTrip.Tests -p:KawarimiShiryoRoot=C:\path\to\KawarimiShiryo
+```
+
+機密語を 1 種類の場所（本文・代替テキスト・変更履歴の削除文字・シート名・スライドマスター等）だけに入れたファイルごとに、
+
+- 正しく復元すれば PASS（誤検知がない）
+- 空の対応表で復元してダミーが残れば FAIL（見逃しがない。KawarimiShiryo がその場所を書き換え、DocVerifier がその場所を見ていることの確認）
+- strict モードで FAIL になる場合、その原因が compat で想定内差分に分類されている
+
+を確かめます。KawarimiShiryo 側の既知の不具合で正しく復元できないケースは `RoundTripTests.KnownKawarimiIssues` に理由付きで登録し、FAIL として検出できていることを確かめます（不具合が直るとテストが知らせます）。
