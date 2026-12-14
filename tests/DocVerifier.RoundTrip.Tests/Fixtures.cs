@@ -24,6 +24,7 @@ internal static class Fixtures
         {
             // --- Word ---
             ["Word 本文"] = ("doc.docx", p => Docx(p, (_, body) => body.Append(Para($"{Secret}の資料")))),
+            ["Word 英数字に挟まれた値"] = ("doc.docx", p => Docx(p, (_, body) => body.Append(Para($"第3{Secret}2024年度 ABC{Secret}XYZ")))),
             ["Word 表"] = ("doc.docx", p => Docx(p, (_, body) => body.Append(new W.Table(
                 new W.TableRow(new W.TableCell(Para("会社")), new W.TableCell(Para(Secret))))))),
             ["Word ヘッダー"] = ("doc.docx", p => Docx(p, (d, body) =>

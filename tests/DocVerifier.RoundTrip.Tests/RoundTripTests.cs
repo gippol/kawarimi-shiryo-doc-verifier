@@ -19,8 +19,8 @@ public sealed class RoundTripTests
     /// </summary>
     private static readonly Dictionary<string, (string Category, string Reason)> KnownKawarimiIssues = new()
     {
-        ["Excel ヘッダー・フッター"] = ("HeaderFooterMismatch",
-            "書式コード &C の直後のダミー（&CCompany_001）が、Restorer の英数字境界（(?<![A-Za-z0-9])）に阻まれて元に戻らない"),
+        // 例: ["Excel ヘッダー・フッター"] = ("HeaderFooterMismatch", "&C 直後のダミーが元に戻らない"),
+        // （2026-12-15 に KawarimiShiryo の Restorer の境界判定を直して解消）
     };
 
     [Theory]
