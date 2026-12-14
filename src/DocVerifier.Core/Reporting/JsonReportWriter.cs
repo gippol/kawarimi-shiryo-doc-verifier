@@ -33,6 +33,7 @@ public static class JsonReportWriter
                 report.MatchedWithExpectedCount,
                 report.MismatchCount,
                 report.MissingCount,
+                report.NotExportedCount,
                 report.ExtraCount,
                 report.ErrorFileCount,
                 report.TotalErrors,

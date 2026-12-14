@@ -39,20 +39,21 @@ public sealed class FileRowViewModel
         FileVerdict.MissingInRestored => "欠損",
         FileVerdict.ExtraInRestored => "余剰",
         FileVerdict.Error => "エラー",
+        FileVerdict.NotExportedByKawarimi => "出力対象外",
         _ => Result.Verdict.ToString(),
     };
 
     public Brush VerdictBackground => Result.Verdict switch
     {
         FileVerdict.ExactMatch => Freeze(0xDA, 0xFB, 0xE1),
-        FileVerdict.MatchedWithExpectedDiffs => Freeze(0xDD, 0xF4, 0xFF),
+        FileVerdict.MatchedWithExpectedDiffs or FileVerdict.NotExportedByKawarimi => Freeze(0xDD, 0xF4, 0xFF),
         _ => Freeze(0xFF, 0xEB, 0xE9),
     };
 
     public Brush VerdictForeground => Result.Verdict switch
     {
         FileVerdict.ExactMatch => Freeze(0x11, 0x63, 0x29),
-        FileVerdict.MatchedWithExpectedDiffs => Freeze(0x05, 0x50, 0xAE),
+        FileVerdict.MatchedWithExpectedDiffs or FileVerdict.NotExportedByKawarimi => Freeze(0x05, 0x50, 0xAE),
         _ => Freeze(0x82, 0x07, 0x1E),
     };
 

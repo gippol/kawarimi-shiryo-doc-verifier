@@ -17,7 +17,16 @@ public sealed class VerifyOptions
 
     /// <summary>フォルダ比較時に除外する glob 風パターン（相対パスに対して判定）。</summary>
     public IReadOnlyList<string> IgnorePatterns { get; init; } = [];
+
+    /// <summary>
+    /// KawarimiShiryo が出力しなかったファイル（書き出しの記録 report-*.json から読む）。
+    /// compat モードでは、ここにあるファイルが復元側に無いことを想定内（<see cref="FileVerdict.NotExportedByKawarimi"/>）として扱う。
+    /// </summary>
+    public IReadOnlyList<KawarimiSkippedFile> KawarimiSkipped { get; init; } = [];
 }
+
+/// <summary>KawarimiShiryo が出力しなかったファイル。RelativePath は KawarimiShiryo の入力フォルダからの相対パス（区切りは /）。</summary>
+public sealed record KawarimiSkippedFile(string RelativePath, string Reason, string ReasonText, string Detail);
 
 public enum DiffLevel
 {
@@ -41,6 +50,9 @@ public enum FileVerdict
     MissingInRestored,
     ExtraInRestored,
     Error,
+
+    /// <summary>KawarimiShiryo が出力しなかったため、復元側に無くて当然のファイル（compat モードのみ）。</summary>
+    NotExportedByKawarimi,
 }
 
 public sealed class DiffItem
@@ -116,6 +128,8 @@ public sealed class VerificationReport
     public int ExtraCount => Files.Count(f => f.Verdict == FileVerdict.ExtraInRestored);
 
     public int ErrorFileCount => Files.Count(f => f.Verdict == FileVerdict.Error);
+
+    public int NotExportedCount => Files.Count(f => f.Verdict == FileVerdict.NotExportedByKawarimi);
 
     public int TotalErrors => Files.Sum(f => f.ErrorCount);
 

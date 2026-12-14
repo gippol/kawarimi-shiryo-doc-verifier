@@ -28,6 +28,7 @@ public static class MarkdownReportWriter
         sb.AppendLine($"| 復元側に欠損 (MissingInRestored) | {report.MissingCount} |");
         sb.AppendLine($"| 復元側に余剰 (ExtraInRestored) | {report.ExtraCount} |");
         sb.AppendLine($"| 解析エラー (Error) | {report.ErrorFileCount} |");
+        sb.AppendLine($"| KawarimiShiryo が出力しなかった (NotExportedByKawarimi) | {report.NotExportedCount} |");
         sb.AppendLine($"| 差分内訳（Error / Warning / Expected） | {report.TotalErrors} / {report.TotalWarnings} / {report.TotalExpectedDiffs} |");
         sb.AppendLine();
 
@@ -84,6 +85,7 @@ public static class MarkdownReportWriter
         FileVerdict.MissingInRestored => "❌ 欠損",
         FileVerdict.ExtraInRestored => "❌ 余剰",
         FileVerdict.Error => "💥 エラー",
+        FileVerdict.NotExportedByKawarimi => "⏭️ 出力対象外（KawarimiShiryo）",
         _ => v.ToString(),
     };
 

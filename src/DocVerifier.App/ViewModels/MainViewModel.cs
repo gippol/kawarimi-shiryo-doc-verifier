@@ -16,6 +16,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isStrictMode;
     private bool _failOnWarning;
     private string _ignorePatternsText = string.Empty;
+    private string _kawarimiReportPath = string.Empty;
     private bool _isRunning;
     private string _statusMessage = "元のファイル（またはフォルダ）と復元後のファイル（またはフォルダ）を指定して「検証を実行」を押してください。";
     private VerificationReport? _lastReport;
@@ -96,6 +97,13 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _ignorePatternsText, value);
     }
 
+    /// <summary>KawarimiShiryo の書き出しの記録（report-*.json）。空なら使わない。</summary>
+    public string KawarimiReportPath
+    {
+        get => _kawarimiReportPath;
+        set => SetProperty(ref _kawarimiReportPath, value);
+    }
+
     public bool IsRunning
     {
         get => _isRunning;
@@ -131,7 +139,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string SummaryDetailText => _lastReport is null
         ? "元と復元後のファイル・フォルダをドラッグ＆ドロップまたは選択してください。"
-        : $"ファイル計 {_lastReport.TotalFiles}（完全一致 {_lastReport.ExactMatchCount} / 想定内差分のみ {_lastReport.MatchedWithExpectedCount} / 不一致 {_lastReport.MismatchCount} / 欠損 {_lastReport.MissingCount} / 余剰 {_lastReport.ExtraCount} / エラー {_lastReport.ErrorFileCount}）   |   差分: Error {_lastReport.TotalErrors} / Warning {_lastReport.TotalWarnings} / Expected {_lastReport.TotalExpectedDiffs}";
+        : $"ファイル計 {_lastReport.TotalFiles}（完全一致 {_lastReport.ExactMatchCount} / 想定内差分のみ {_lastReport.MatchedWithExpectedCount} / 不一致 {_lastReport.MismatchCount} / 欠損 {_lastReport.MissingCount} / 余剰 {_lastReport.ExtraCount} / エラー {_lastReport.ErrorFileCount}{(_lastReport.NotExportedCount > 0 ? $" / 出力対象外 {_lastReport.NotExportedCount}" : string.Empty)}）   |   差分: Error {_lastReport.TotalErrors} / Warning {_lastReport.TotalWarnings} / Expected {_lastReport.TotalExpectedDiffs}";
 
     public bool OnlyFilesWithDiffs
     {
@@ -225,11 +233,13 @@ public sealed class MainViewModel : ObservableObject
             var ignores = IgnorePatternsText
                 .Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+            var kawarimiReport = KawarimiReportPath.Trim().Trim('"');
             var options = new VerifyOptions
             {
                 Mode = IsStrictMode ? VerificationMode.Strict : VerificationMode.KawarimiCompat,
                 FailOnWarning = FailOnWarning,
                 IgnorePatterns = ignores,
+                KawarimiSkipped = kawarimiReport.Length == 0 ? [] : KawarimiManifest.LoadSkipped(kawarimiReport),
             };
 
             var report = await Task.Run(() => new FolderVerifier().Verify(orig, rest, options));

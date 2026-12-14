@@ -31,6 +31,11 @@ public static class HtmlReportWriter
         Card(sb, "対象ファイル", report.TotalFiles.ToString(), "neutral");
         Card(sb, "完全一致", report.ExactMatchCount.ToString(), "ok");
         Card(sb, "想定内差分のみ", report.MatchedWithExpectedCount.ToString(), "expected");
+        if (report.NotExportedCount > 0)
+        {
+            Card(sb, "Kawarimi が出力しなかった", report.NotExportedCount.ToString(), "expected");
+        }
+
         Card(sb, "不一致 / 欠損 / 余剰", (report.MismatchCount + report.MissingCount + report.ExtraCount + report.ErrorFileCount).ToString(), report.Passed ? "ok" : "err");
         Card(sb, "Error", report.TotalErrors.ToString(), report.TotalErrors == 0 ? "ok" : "err");
         Card(sb, "Warning", report.TotalWarnings.ToString(), report.TotalWarnings == 0 ? "neutral" : "warn");
@@ -165,6 +170,7 @@ public static class HtmlReportWriter
         FileVerdict.MissingInRestored => "<span class=\"badge fail\">欠損</span>",
         FileVerdict.ExtraInRestored => "<span class=\"badge fail\">余剰</span>",
         FileVerdict.Error => "<span class=\"badge fail\">エラー</span>",
+        FileVerdict.NotExportedByKawarimi => "<span class=\"badge expected\">出力対象外</span>",
         _ => H(v.ToString()),
     };
 

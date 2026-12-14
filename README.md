@@ -31,7 +31,7 @@ dotnet run --project src/DocVerifier.App
 ```
 
 1. 「元（Original）」「復元後（Restored）」の欄へ、ファイルまたはフォルダをドラッグ＆ドロップ（または「ファイル...」「フォルダ...」ボタンで選択）
-2. 必要に応じて「厳格モード」「Warning も不一致扱い」「除外パターン」を設定し **「検証を実行」**
+2. 必要に応じて「厳格モード」「Warning も不一致扱い」「除外パターン」「Kawarimi の記録」を設定し **「検証を実行」**
 3. 左ペインでファイルを選び、右ペインで差分一覧と文字レベルの色付き比較を確認
 4. 必要に応じて **「HTML で開く」「HTML 保存」「MD 保存」「JSON 保存」「正規化 JSON」** を出力
 
@@ -48,6 +48,10 @@ dotnet run --project src/DocVerifier.Cli -- "C:\path\to\original_dir" "C:\path\t
   --report-json report.json `
   --dump-normalized normalized_dump
 
+# KawarimiShiryo が出力しなかったファイル（未対応の形式・マクロ入り・暗号化など）を想定内にする
+dotnet run --project src/DocVerifier.Cli -- "C:\path\to\input_dir" "C:\path\to\restored_dir" `
+  --kawarimi-report "$env:LOCALAPPDATA\kawarimi-shiryo\projects\<案件>\logs\report-20261215-120000.json"
+
 # 想定内差分も一切許さない厳格モード
 dotnet run --project src/DocVerifier.Cli -- "original.xlsx" "restored.xlsx" --mode strict --fail-on-warning
 ```
@@ -56,7 +60,17 @@ dotnet run --project src/DocVerifier.Cli -- "original.xlsx" "restored.xlsx" --mo
 
 - `0`: PASS（一致、または `compat` モードで想定内差分のみ）
 - `1`: FAIL（不一致・欠損・余剰・解析エラーあり）
-- `2`: 引数エラーまたはパス不存在
+- `2`: 引数エラー、パス不存在、または `--kawarimi-report` の記録が読めない
+
+#### KawarimiShiryo が出力しなかったファイル
+
+KawarimiShiryo は、中身を確かめられないファイル（未対応の形式・マクロや埋め込みファイル入り・暗号化・壊れたファイル・大きすぎるファイル等）を出力しません。そのため入力フォルダと復元フォルダを比べると、それらは「欠損」になります。
+KawarimiShiryo が確定時にログフォルダへ保存する書き出しの記録（`report-日時.json`）を `--kawarimi-report`（GUI では「Kawarimi の記録」）で渡すと、次のように扱います。
+
+- compat: 記録にあるファイルが復元側に無いことを「出力対象外」（`NotExportedByKawarimi`、Expected）とし、PASS を妨げない。差分には KawarimiShiryo が外した理由を出す
+- strict: 従来どおり「欠損」（Error）。メッセージに外した理由を添える
+- 記録に無いファイルの欠損は、どちらのモードでも「欠損」のまま（出力したはずのファイルが失われた場合を見逃さない）
+- 記録にあっても復元側にあるファイルは、通常どおり比較する
 
 ## テスト
 

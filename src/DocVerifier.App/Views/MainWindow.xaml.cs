@@ -47,6 +47,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private void BrowseKawarimiReport_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "KawarimiShiryo の書き出しの記録（report-*.json）を選択",
+            Filter = "書き出しの記録 (report-*.json)|report-*.json|JSON (*.json)|*.json",
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            _vm.KawarimiReportPath = dlg.FileName;
+        }
+    }
+
     private void PathBox_PreviewDragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent(DataFormats.FileDrop))

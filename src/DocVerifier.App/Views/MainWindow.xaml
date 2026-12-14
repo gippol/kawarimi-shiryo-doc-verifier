@@ -115,6 +115,13 @@
                                      Text="{Binding IgnorePatternsText, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="カンマ区切りで glob パターンを指定（例: *.log, temp/**）" />
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                            <TextBlock Text="Kawarimi の記録:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox Width="220"
+                                     Text="{Binding KawarimiReportPath, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="KawarimiShiryo のログフォルダの report-*.json。ここにある「出力しなかったファイル」が復元側に無いことを想定内とします（厳格モードでは欠損のまま）。" />
+                            <Button Content="…" Margin="4,0,0,0" Padding="8,2" Click="BrowseKawarimiReport_Click" />
+                        </StackPanel>
                     </WrapPanel>
 
                     <Button Grid.Column="1"

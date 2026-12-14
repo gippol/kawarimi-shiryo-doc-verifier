@@ -31,6 +31,7 @@ internal static class Program
                 Mode = parsed.Mode,
                 FailOnWarning = parsed.FailOnWarning,
                 IgnorePatterns = parsed.IgnorePatterns,
+                KawarimiSkipped = parsed.KawarimiReportPath is null ? [] : KawarimiManifest.LoadSkipped(parsed.KawarimiReportPath),
             };
 
             var report = verifier.Verify(parsed.OriginalPath, parsed.RestoredPath, options);
@@ -63,7 +64,7 @@ internal static class Program
 
             return report.Passed ? 0 : 1;
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or ArgumentException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or ArgumentException or InvalidDataException)
         {
             WriteColored(ConsoleColor.Red, $"エラー: {ex.Message}");
             return 2;
@@ -92,7 +93,7 @@ internal static class Program
         Console.WriteLine($"元対象  : {report.OriginalTarget}");
         Console.WriteLine($"復元対象: {report.RestoredTarget}");
         Console.WriteLine(
-            $"ファイル: 計 {report.TotalFiles}（完全一致 {report.ExactMatchCount} / 想定内差分のみ {report.MatchedWithExpectedCount} / 不一致 {report.MismatchCount} / 欠損 {report.MissingCount} / 余剰 {report.ExtraCount} / エラー {report.ErrorFileCount}）");
+            $"ファイル: 計 {report.TotalFiles}（完全一致 {report.ExactMatchCount} / 想定内差分のみ {report.MatchedWithExpectedCount} / 不一致 {report.MismatchCount} / 欠損 {report.MissingCount} / 余剰 {report.ExtraCount} / エラー {report.ErrorFileCount}{(report.NotExportedCount > 0 ? $" / 出力対象外 {report.NotExportedCount}" : string.Empty)}）");
         Console.WriteLine($"差分件数: Error {report.TotalErrors} / Warning {report.TotalWarnings} / Expected {report.TotalExpectedDiffs}");
         Console.WriteLine("============================================================");
 
@@ -110,6 +111,7 @@ internal static class Program
                 FileVerdict.Mismatch => (ConsoleColor.Red, "[MISMATCH]"),
                 FileVerdict.MissingInRestored => (ConsoleColor.Red, "[MISSING] "),
                 FileVerdict.ExtraInRestored => (ConsoleColor.Red, "[EXTRA]   "),
+                FileVerdict.NotExportedByKawarimi => (ConsoleColor.Cyan, "[SKIPPED] "),
                 _ => (ConsoleColor.Red, "[ERROR]   "),
             };
 
@@ -186,6 +188,9 @@ internal static class Program
               --report-json <path>       JSON 検証レポートを出力
               --dump-normalized <dir>    元・復元それぞれの正規化 JSON を指定フォルダへ出力
               --ignore-glob <pattern>    フォルダ比較時に除外するパターン（複数回指定可）
+              --kawarimi-report <path>   KawarimiShiryo の書き出しの記録（ログフォルダの report-*.json）。
+                                           記録にある「出力しなかったファイル」が復元側に無いことを、
+                                           compat では想定内とする（strict では欠損のまま。理由を併記）
               --quiet                    サマリーのみ表示
               -h, --help                 このヘルプを表示
 
@@ -207,6 +212,7 @@ internal static class Program
         public string? ReportJsonPath { get; private set; }
         public string? DumpNormalizedDir { get; private set; }
         public List<string> IgnorePatterns { get; } = [];
+        public string? KawarimiReportPath { get; private set; }
         public bool Quiet { get; private set; }
 
         public static bool TryParse(string[] args, out CliArgs result, out string? error)
@@ -270,6 +276,11 @@ internal static class Program
                     case "--ignore-glob":
                         if (!TryTakeValue(args, ref i, arg, out var glob, out error)) return false;
                         result.IgnorePatterns.Add(glob);
+                        break;
+
+                    case "--kawarimi-report":
+                        if (!TryTakeValue(args, ref i, arg, out var kawarimiReport, out error)) return false;
+                        result.KawarimiReportPath = kawarimiReport;
                         break;
 
                     case "--quiet":

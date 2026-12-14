@@ -70,6 +70,10 @@ public sealed class FolderVerifier(ExtractorRegistry? registry = null, DocumentC
             .Union(restFiles.Keys, StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase);
 
+        var kawarimiSkipped = options.KawarimiSkipped
+            .GroupBy(s => s.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
         var results = new List<FileComparisonResult>();
         foreach (var rel in allRelPaths)
         {
@@ -78,24 +82,7 @@ public sealed class FolderVerifier(ExtractorRegistry? registry = null, DocumentC
 
             if (!hasR)
             {
-                results.Add(new FileComparisonResult
-                {
-                    RelativePath = rel,
-                    Format = _registry.Find(rel)?.FormatName ?? "Binary",
-                    Verdict = FileVerdict.MissingInRestored,
-                    OriginalFullPath = oFull,
-                    Diffs =
-                    [
-                        new DiffItem
-                        {
-                            Level = DiffLevel.Level0Integrity,
-                            Severity = DiffSeverity.Error,
-                            Category = "MissingFile",
-                            Location = rel,
-                            Message = "元フォルダにあるファイルが復元フォルダに存在しません。",
-                        },
-                    ],
-                });
+                results.Add(MissingInRestored(rel, oFull, kawarimiSkipped.GetValueOrDefault(rel), options));
                 continue;
             }
 
@@ -126,6 +113,38 @@ public sealed class FolderVerifier(ExtractorRegistry? registry = null, DocumentC
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// 復元側に無いファイル。KawarimiShiryo が出力しなかったファイル（書き出しの記録にあるもの）は、
+    /// compat では想定内、strict では従来どおり欠損として扱う（理由は両方で示す）。
+    /// </summary>
+    private FileComparisonResult MissingInRestored(string rel, string? originalFull, KawarimiSkippedFile? skipped, VerifyOptions options)
+    {
+        var notExported = skipped is not null && options.Mode == VerificationMode.KawarimiCompat;
+        var reason = skipped is null ? null : $"KawarimiShiryo が出力しなかったファイルです（{skipped.ReasonText}{(skipped.Detail.Length > 0 ? $": {skipped.Detail}" : string.Empty)}）。";
+
+        return new FileComparisonResult
+        {
+            RelativePath = rel,
+            Format = _registry.Find(rel)?.FormatName ?? "Binary",
+            Verdict = notExported ? FileVerdict.NotExportedByKawarimi : FileVerdict.MissingInRestored,
+            OriginalFullPath = originalFull,
+            Diffs =
+            [
+                new DiffItem
+                {
+                    Level = DiffLevel.Level0Integrity,
+                    Severity = notExported ? DiffSeverity.Expected : DiffSeverity.Error,
+                    Category = notExported ? "NotExportedByKawarimi" : "MissingFile",
+                    Location = rel,
+                    Message = notExported
+                        ? reason!
+                        : "元フォルダにあるファイルが復元フォルダに存在しません。" + (reason ?? string.Empty),
+                    OriginalValue = skipped?.Reason,
+                },
+            ],
+        };
     }
 
     private FileComparisonResult CompareFilePair(string relativePath, string origFull, string restFull, VerifyOptions options)
